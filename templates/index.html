@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartScanner Auto</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <!-- <link rel="stylesheet" href="/static/style.css"> -->
+</head>
+
+<body>
+    <div class="app-container">
+        <div class="header">📸 SmartScanner Auto</div>
+
+        <div class="card">
+            <div class="step-title"><span>1</span> Tải ảnh lên</div>
+            <label class="upload-area" id="uploadLabel">
+                <div style="font-size: 24px; margin-bottom: 10px;">📁</div>
+                <div>Nhấp để chọn ảnh hoặc kéo thả vào đây</div>
+                <input type="file" id="uploadInput" accept="image/*">
+            </label>
+        </div>
+
+        <div class="card" id="step2Card" style="display:none;">
+            <div class="step-title"><span>2</span> Kết quả & Xuất PDF</div>
+
+            <div id="loadingText">⏳ Đang xử lý tự động...</div>
+
+            <div style="text-align: center; margin-top: 10px;">
+                <img id="resultImg" class="result-img">
+            </div>
+
+            <div class="pdf-queue" id="pdfQueueContainer"></div>
+
+            <div class="bottom-actions">
+                <button class="primary" id="addToPdfBtn">➕ Thêm trang này vào PDF</button>
+                <button id="exportPdfBtn" style="background: #ef4444; color: white; border: none; display: none;">📥
+                    Xuất PDF (0 trang)</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BLOCK_SIZE = 21;
+        const C_VAL = 15;
+
+        let base64Original = null;
+        let pdfPages = [];
+
+        const uploadInput = document.getElementById('uploadInput');
+        const uploadLabel = document.getElementById('uploadLabel');
+        const step2Card = document.getElementById('step2Card');
+        const resultImg = document.getElementById('resultImg');
+        const loadingText = document.getElementById('loadingText');
+        const addToPdfBtn = document.getElementById('addToPdfBtn');
+        const exportPdfBtn = document.getElementById('exportPdfBtn');
+        const pdfQueueContainer = document.getElementById('pdfQueueContainer');
+
+        // Kéo thả
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt =>
+            uploadLabel.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); }));
+        ['dragenter', 'dragover'].forEach(evt =>
+            uploadLabel.addEventListener(evt, () => uploadLabel.style.borderColor = '#10b981'));
+        ['dragleave', 'drop'].forEach(evt =>
+            uploadLabel.addEventListener(evt, () => uploadLabel.style.borderColor = '#374151'));
+        uploadLabel.addEventListener('drop', e => {
+            if (e.dataTransfer.files.length) {
+                uploadInput.files = e.dataTransfer.files;
+                uploadInput.dispatchEvent(new Event('change'));
+            }
+        });
+
+        // Khi chọn ảnh
+        uploadInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (event) {
+                base64Original = event.target.result;
+                step2Card.style.display = 'block';
+                autoProcessImage();
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Gọi API xử lý ảnh với giá trị mặc định
+        async function autoProcessImage() {
+            if (!base64Original) return;
+            loadingText.style.display = 'block';
+            resultImg.style.display = 'none';
+
+            try {
+                const res = await fetch('http://127.0.0.1:5000/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        image: base64Original,
+                        blockSize: BLOCK_SIZE,
+                        cVal: C_VAL
+                    })
+                });
+                const data = await res.json();
+                resultImg.src = data.image;
+                resultImg.style.display = 'block';
+            } catch (err) {
+                alert('Lỗi kết nối Server! Vui lòng bật app.py');
+            } finally {
+                loadingText.style.display = 'none';
+            }
+        }
+
+        // Thêm trang vào hàng đợi
+        addToPdfBtn.addEventListener('click', () => {
+            const currentProcessedImg = resultImg.src;
+            if (!currentProcessedImg || !resultImg.style.display || resultImg.style.display === 'none') return;
+
+            pdfPages.push(currentProcessedImg);
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'queue-item-wrapper';
+
+            const imgEl = document.createElement('img');
+            imgEl.src = currentProcessedImg;
+            imgEl.className = 'queue-item';
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'delete-btn';
+            delBtn.innerHTML = '✕';
+            delBtn.title = 'Xóa trang này';
+            delBtn.addEventListener('click', () => {
+                const index = Array.from(pdfQueueContainer.children).indexOf(wrapper);
+                if (index > -1) {
+                    pdfPages.splice(index, 1);
+                    wrapper.remove();
+                    if (pdfPages.length > 0) {
+                        exportPdfBtn.textContent = `📥 Xuất PDF (${pdfPages.length} trang)`;
+                    } else {
+                        exportPdfBtn.style.display = 'none';
+                    }
+                }
+            });
+
+            wrapper.appendChild(imgEl);
+            wrapper.appendChild(delBtn);
+            pdfQueueContainer.appendChild(wrapper);
+
+            exportPdfBtn.style.display = 'block';
+            exportPdfBtn.textContent = `📥 Xuất PDF (${pdfPages.length} trang)`;
+            pdfQueueContainer.scrollLeft = pdfQueueContainer.scrollWidth;
+        });
+
+        // Xuất PDF qua Flask backend
+        exportPdfBtn.addEventListener('click', async () => {
+            if (pdfPages.length === 0) return;
+
+            exportPdfBtn.disabled = true;
+            exportPdfBtn.textContent = '⏳ Đang tạo PDF...';
+
+            try {
+                const res = await fetch('http://127.0.0.1:5000/export_pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ images: pdfPages })
+                });
+
+                if (!res.ok) throw new Error('Server lỗi');
+
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'Tai_Lieu_Quet.pdf';
+                a.click();
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                alert('Lỗi xuất PDF! Vui lòng kiểm tra server.');
+            } finally {
+                exportPdfBtn.disabled = false;
+                exportPdfBtn.textContent = `📥 Xuất PDF (${pdfPages.length} trang)`;
+            }
+        });
+    </script>
+</body>
+
+</html>
