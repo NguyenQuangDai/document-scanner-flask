@@ -40,7 +40,7 @@ DOCUMENT_SCANNER_PROJECT/
 ├── app.py                 # Server Flask (Điều phối API, Đo hiệu năng & Xuất PDF)
 ├── utils.py               # Lõi xử lý ảnh (OpenCV Algorithms & Biến đổi Base64)
 └── README.md              # Tài liệu hướng dẫn dự án
-🚀 Hướng dẫn cài đặt và Khởi chạy
+Hướng dẫn cài đặt và Khởi chạy
 1. Yêu cầu môi trường
 Máy tính đã cài đặt Python 3.8+
 
